@@ -1,6 +1,7 @@
 
 import streamlit as st
 import pandas as pd
+import numpy as np
 import joblib
 
 # Page configuration
@@ -46,7 +47,7 @@ selected_model = st.selectbox(
 
 st.divider()
 
-# Step 2: Download template
+# Step 2: Upload data
 st.header("2. Upload Your Data")
 
 try:
@@ -71,85 +72,92 @@ if uploaded_file is not None:
     try:
         data = pd.read_csv(uploaded_file)
 
-        missing_features = [
-            col for col in features
-            if col not in data.columns
-        ]
-
-        if missing_features:
-            st.error(
-                f"Missing features: {missing_features}"
-            )
-
-        elif data.empty:
+        if data.empty:
             st.error("The uploaded file is empty.")
 
         else:
-            X_input = data[features]
+            missing_features = [
+                col for col in features
+                if col not in data.columns
+            ]
 
-            if X_input.isnull().values.any():
-                st.error("The CSV contains missing values.")
-
-            elif not all(
-                pd.api.types.is_numeric_dtype(X_input[col])
-                for col in features
-            ):
-                st.error("All 30 features must be numeric.")
+            if missing_features:
+                st.error(
+                    f"Missing features: {missing_features}"
+                )
 
             else:
-                # Apply the saved scaler
-                X_scaled = scaler.transform(X_input)
+                X_input = data[features].copy()
 
-                # Predict
-                predictions = models[selected_model].predict(
-                    X_scaled
+                # Validate data
+                X_input = X_input.apply(
+                    pd.to_numeric,
+                    errors="coerce"
                 )
 
-                # Convert predictions to class labels
-                if selected_model == "Linear Regression":
-                    predictions = (
-                        predictions >= 0.5
-                    ).astype(int)
+                if X_input.isnull().values.any():
+                    st.error(
+                        "The CSV contains missing or non-numeric values."
+                    )
 
-                results = [
-                    "Malignant" if int(pred) == 0 else "Benign"
-                    for pred in predictions
-                ]
+                elif not np.isfinite(X_input.to_numpy()).all():
+                    st.error(
+                        "The CSV contains invalid infinite values."
+                    )
 
-                st.divider()
-                st.header("3. Prediction Results")
+                else:
+                    # Apply saved scaler exactly once
+                    X_scaled = scaler.transform(X_input)
 
-                st.write(
-                    f"Selected Model: **{selected_model}**"
-                )
+                    # Predict using selected model
+                    predictions = models[selected_model].predict(
+                        X_scaled
+                    )
 
-                for i, result in enumerate(results):
+                    # Convert Linear Regression output to classes
+                    if selected_model == "Linear Regression":
+                        predictions = (
+                            predictions >= 0.5
+                        ).astype(int)
 
-                    if result == "Malignant":
-                        st.error(
-                            f"Sample {i + 1}: 🔴 Malignant"
-                        )
+                    results = [
+                        "Malignant" if int(pred) == 0 else "Benign"
+                        for pred in predictions
+                    ]
 
-                    else:
-                        st.success(
-                            f"Sample {i + 1}: 🟢 Benign"
-                        )
+                    st.divider()
+                    st.header("3. Prediction Results")
 
-                # Prepare downloadable results
-                output = data.copy()
-                output["Prediction"] = results
+                    st.write(
+                        f"Selected Model: **{selected_model}**"
+                    )
 
-                st.divider()
-                st.header("4. Download Results")
+                    for i, result in enumerate(results):
 
-                st.download_button(
-                    label="Download Prediction Results",
-                    data=output.to_csv(
-                        index=False
-                    ).encode("utf-8"),
-                    file_name="prediction_results.csv",
-                    mime="text/csv"
-                )
+                        if result == "Malignant":
+                            st.error(
+                                f"Sample {i + 1}: 🔴 Malignant"
+                            )
+                        else:
+                            st.success(
+                                f"Sample {i + 1}: 🟢 Benign"
+                            )
+
+                    # Download results
+                    output = data.copy()
+                    output["Prediction"] = results
+
+                    st.divider()
+                    st.header("4. Download Results")
+
+                    st.download_button(
+                        label="Download Prediction Results",
+                        data=output.to_csv(
+                            index=False
+                        ).encode("utf-8"),
+                        file_name="prediction_results.csv",
+                        mime="text/csv"
+                    )
 
     except Exception as e:
         st.error(f"An error occurred: {e}")
