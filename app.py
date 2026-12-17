@@ -1,9 +1,18 @@
 
+%%writefile app.py
+
 import streamlit as st
 import pandas as pd
 import joblib
 
-# Load saved models
+# Page configuration
+st.set_page_config(
+    page_title="Breast Cancer Classification",
+    page_icon="🎗️",
+    layout="wide"
+)
+
+# Load trained models
 bundle = joblib.load("models.pkl")
 
 models = {
@@ -15,132 +24,134 @@ models = {
 scaler = bundle["scaler"]
 features = bundle["feature_names"]
 
-# Page configuration
-st.set_page_config(
-    page_title="Breast Cancer Classification",
-    page_icon="🎗️",
-    layout="wide"
-)
-
-# Title
+# Main page
 st.title("🎗️ Breast Cancer Classification")
+
 st.write(
-    "Machine Learning based educational classification system"
+    "Machine Learning Based Breast Cancer Classification System"
 )
 
 st.warning(
     "Educational demonstration only. "
-    "This application is not a medical diagnostic tool."
+    "This application is NOT a medical diagnostic tool."
 )
 
-# Sidebar
-st.sidebar.header("Model Selection")
+st.divider()
 
-selected_model = st.sidebar.selectbox(
-    "Choose Machine Learning Model",
+# Step 1: Select model
+st.header("1. Select Machine Learning Model")
+
+selected_model = st.selectbox(
+    "Choose an algorithm:",
     list(models.keys())
 )
 
-st.subheader("Upload Patient Data")
+st.divider()
 
-st.write(
-    "Upload a CSV file containing the 30 required features."
-)
+# Step 2: Download template
+st.header("2. Upload Your Data")
+
+try:
+    with open("template.csv", "rb") as file:
+        st.download_button(
+            label="Download Sample CSV Template",
+            data=file,
+            file_name="template.csv",
+            mime="text/csv"
+        )
+except FileNotFoundError:
+    st.info("Template file is not available.")
 
 uploaded_file = st.file_uploader(
-    "Upload CSV File",
+    "Upload CSV file containing the 30 features",
     type=["csv"]
 )
 
-# Download sample template
-with open("template.csv", "rb") as file:
-    st.download_button(
-        label="Download Sample CSV Template",
-        data=file,
-        file_name="breast_cancer_template.csv",
-        mime="text/csv"
-    )
-
+# Step 3: Prediction
 if uploaded_file is not None:
 
-    input_data = pd.read_csv(uploaded_file)
+    try:
+        data = pd.read_csv(uploaded_file)
 
-    # Check required columns
-    missing_columns = [
-        col for col in features
-        if col not in input_data.columns
-    ]
+        missing_features = [
+            col for col in features
+            if col not in data.columns
+        ]
 
-    if missing_columns:
-        st.error(
-            f"Missing required features: {missing_columns}"
-        )
-
-    elif input_data[features].isnull().any().any():
-        st.error("Please remove missing values from your CSV.")
-
-    elif not all(
-        pd.api.types.is_numeric_dtype(input_data[col])
-        for col in features
-    ):
-        st.error("All features must contain numeric values.")
-
-    else:
-        st.subheader("Uploaded Data")
-        st.dataframe(input_data[features].head())
-
-        if st.button("Predict"):
-
-            # Apply the saved scaler
-            scaled_data = scaler.transform(
-                input_data[features]
+        if missing_features:
+            st.error(
+                f"Missing features: {missing_features}"
             )
 
-            model = models[selected_model]
+        elif data.empty:
+            st.error("The uploaded file is empty.")
 
-            if selected_model == "Linear Regression":
-                predictions = (
-                    model.predict(scaled_data) >= 0.5
-                ).astype(int)
+        else:
+            X_input = data[features]
+
+            if X_input.isnull().values.any():
+                st.error("The CSV contains missing values.")
+
+            elif not all(
+                pd.api.types.is_numeric_dtype(X_input[col])
+                for col in features
+            ):
+                st.error("All 30 features must be numeric.")
+
             else:
-                predictions = model.predict(scaled_data)
+                # Apply the saved scaler
+                X_scaled = scaler.transform(X_input)
 
-            st.subheader("Prediction Results")
-
-            results = []
-
-            for prediction in predictions:
-
-                diagnosis = (
-                    "Benign"
-                    if prediction == 1
-                    else "Malignant"
+                # Predict
+                predictions = models[selected_model].predict(
+                    X_scaled
                 )
 
-                results.append(diagnosis)
+                # Convert predictions to class labels
+                if selected_model == "Linear Regression":
+                    predictions = (
+                        predictions >= 0.5
+                    ).astype(int)
 
-            output = input_data.copy()
-            output["Predicted Diagnosis"] = results
+                results = [
+                    "Malignant" if int(pred) == 0 else "Benign"
+                    for pred in predictions
+                ]
 
-            st.dataframe(output)
+                st.divider()
+                st.header("3. Prediction Results")
 
-            st.success("Prediction completed!")
+                st.write(
+                    f"Selected Model: **{selected_model}**"
+                )
 
-            st.download_button(
-                "Download Predictions",
-                output.to_csv(index=False),
-                file_name="predictions.csv",
-                mime="text/csv"
-            )
+                for i, result in enumerate(results):
 
-# Model comparison
-st.divider()
+                    if result == "Malignant":
+                        st.error(
+                            f"Sample {i + 1}: 🔴 Malignant"
+                        )
 
-st.subheader("Model Performance Comparison")
+                    else:
+                        st.success(
+                            f"Sample {i + 1}: 🟢 Benign"
+                        )
 
-comparison = pd.read_csv("comparison.csv")
+                # Prepare downloadable results
+                output = data.copy()
+                output["Prediction"] = results
 
-st.dataframe(
-    comparison,
-    use_container_width=True
-)
+                st.divider()
+                st.header("4. Download Results")
+
+                st.download_button(
+                    label="Download Prediction Results",
+                    data=output.to_csv(
+                        index=False
+                    ).encode("utf-8"),
+                    file_name="prediction_results.csv",
+                    mime="text/csv"
+                )
+
+    except Exception as e:
+        st.error(f"An error occurred: {e}")
